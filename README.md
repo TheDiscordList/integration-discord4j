@@ -46,8 +46,9 @@ starts three publishers:
 Your **stats token** is on the listing's manage page, under the API tab. It is
 scoped to one listing, so it is the only credential this package needs.
 
-With a missing token, `autopost` logs one warning and returns an inert
-`Autoposter`: a forgotten environment variable never takes down a deploy.
+With a missing token, or one with whitespace or non-ASCII characters inside,
+`autopost` logs one warning and returns an inert `Autoposter`: a bad environment
+variable never takes down a deploy.
 
 ## Sharding
 
