@@ -12,6 +12,7 @@ import discord4j.gateway.GatewayConnection.State;
 import discord4j.gateway.ShardInfo;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 
 import java.lang.reflect.Proxy;
@@ -20,8 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -110,6 +113,22 @@ class TheDiscordListTest {
 
         assertEquals(Set.of(2L << 22, 6L << 22, otherShard), bot.guilds);
         assertEquals(Set.of(0), bot.localShards());
+    }
+
+    @Test
+    void aFailedApplicationIdLookupIsRetried() {
+        AtomicInteger attempts = new AtomicInteger();
+        List<Throwable> errors = new CopyOnWriteArrayList<>();
+        Mono<String> lookup = Mono.fromCallable(() -> {
+            if (attempts.incrementAndGet() < 3) {
+                throw new IllegalStateException("Discord is down");
+            }
+            return "123";
+        });
+
+        assertEquals("123", TheDiscordList.untilItAnswers(lookup, Duration.ofMillis(1), errors::add)
+                .block(Duration.ofSeconds(5)));
+        assertEquals(2, errors.size());
     }
 
     @Test

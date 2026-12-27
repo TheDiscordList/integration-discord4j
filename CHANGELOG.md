@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
   longer stops the publisher that called it.
 - A `429` waits for its `Retry-After`. `X-RateLimit-Reset` only counts without
   one, so a host clock that runs behind no longer stretches the wait.
+- A failed application id lookup is retried every minute instead of leaving the
+  bot without posts until a restart.
 
 ## [0.2.1] - 2026-11-12
 
