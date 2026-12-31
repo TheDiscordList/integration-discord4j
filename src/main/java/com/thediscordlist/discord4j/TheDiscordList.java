@@ -18,6 +18,7 @@ import reactor.core.Disposable;
 import reactor.core.Disposables;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.util.retry.Retry;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * TheDiscordList integration for Discord4J.
@@ -44,6 +46,7 @@ public final class TheDiscordList {
     static final String USER_AGENT = "TheDiscordList-discord4j/" + Autoposter.VERSION
             + " (+https://github.com/TheDiscordList/integration-discord4j)";
     static final Duration UNRESOLVED_WARNING = Duration.ofMinutes(5);
+    private static final Duration LOOKUP_RETRY = Duration.ofMinutes(1);
     private static final Duration COMMANDS_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration STATE_TIMEOUT = Duration.ofSeconds(1);
 
@@ -70,7 +73,9 @@ public final class TheDiscordList {
         Starter starter = new Starter(poster, bot, resolved);
         Mono<String> botId = resolved.botId != null
                 ? Mono.just(resolved.botId)
-                : client.getRestClient().getApplicationId().map(Long::toUnsignedString);
+                : untilItAnswers(client.getRestClient().getApplicationId().map(Long::toUnsignedString), LOOKUP_RETRY,
+                        error -> poster.warnOnce("bot-id", "Could not read the application id ("
+                                + ApiClient.describe(error) + "). Retrying every minute; AutopostOptions.botId skips it."));
 
         Disposable.Composite subscriptions = Disposables.composite(
                 client.on(ReadyEvent.class).subscribe(bot::ready, starter::failed),
@@ -92,12 +97,16 @@ public final class TheDiscordList {
                 // Covers a client attached after READY, when those events have already gone by.
                 client.withRetrievalStrategy(EntityRetrievalStrategy.STORE).getGuilds()
                         .subscribe(guild -> bot.guilds.add(guild.getId().asLong()), error -> {}),
-                botId.subscribe(starter::botId, error -> poster.warnOnce("bot-id", "Could not read the application id ("
-                        + ApiClient.describe(error) + "). Pass AutopostOptions.botId.")),
+                botId.subscribe(starter::botId, starter::failed),
                 Mono.delay(UNRESOLVED_WARNING).subscribe(tick -> starter.warnIfUnresolved()),
                 closeWhenDone(client.onDisconnect(), poster));
         poster.onClose(subscriptions::dispose);
         return poster;
+    }
+
+    /** Nothing is posted without the id, and nothing else would ask for it again. */
+    static <T> Mono<T> untilItAnswers(Mono<T> lookup, Duration delay, Consumer<Throwable> onError) {
+        return lookup.doOnError(onError).retryWhen(Retry.fixedDelay(Long.MAX_VALUE, delay));
     }
 
     /** Without this a live JVM keeps beating for a client that logged out. Closing can block, so not on a gateway thread. */
